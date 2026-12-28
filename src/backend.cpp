@@ -425,9 +425,13 @@ void Backend::renderNext() {
 
     const QString text = QStringLiteral(
         "Hinting: %1\n"
-        "The quick brown fox jumps over 0123456789\n"
-        "敏捷的棕狐狸跳過矮狗 青玄明體 Mono TC Nerd\n"
-        "字型渲染測試：abcd ABCD 中文繁體")
+        "abcdefghijklmnopqrstuvwxyz \n"
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZ\n"
+        "燈齪齜貓躍過龜磚牆莔，\n"
+        "灯龊龇猫跃过龟砖墙晧。\n"
+        "0123456789 0Oо 1lI \n"
+        "!= <=  === fi fl ff ffi ffl\n"
+        "😀❤️\uE0B0 \uE0B1 \uE0B2 \uE0B3 \uE0B8 \uE0BA\uE73C \uE749 \uE625 \uE795 \uF418 \uF113 \uEA83")
                              .arg(style);
 
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
