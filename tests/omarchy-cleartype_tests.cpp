@@ -293,6 +293,40 @@ private slots:
         QVERIFY(!backend->fonts().contains("Noto Color Emoji"));
     }
 
+    void gtkScalingFollowsTheOmarchyFormula() {
+        Fixture fx;
+        std::unique_ptr<Backend> backend(fx.backend());
+
+        // 16px with a 16pt GTK font: round(16 * 16 / 12) / 16 = 21/16.
+        backend->setGtkFontPt(16);
+        backend->setTextSize(16);
+        QVERIFY(qAbs(backend->gtkScaling() - 1.3125) < 0.000001);
+        QVERIFY(backend->dirty());
+
+        // Same size with a 12pt GTK font: 16/12.
+        backend->setGtkFontPt(12);
+        QVERIFY(qAbs(backend->gtkScaling() - (16.0 / 12.0)) < 0.000001);
+        QCOMPARE(QString::number(backend->gtkScaling(), 'f', 4), QString("1.3333"));
+
+        // A stored scaling that disagrees with the formula is flagged dirty
+        // and corrected on apply.
+        Fixture drift;
+        QFile state(drift.gsState);
+        QVERIFY(state.open(QIODevice::ReadOnly));
+        QString text = QString::fromUtf8(state.readAll());
+        state.close();
+        text.replace("text-scaling-factor=1.1818", "text-scaling-factor=1.0000");
+        QVERIFY(state.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        state.write(text.toUtf8());
+        state.close();
+        std::unique_ptr<Backend> drifted(drift.backend());
+        QVERIFY(qAbs(drifted->gtkScaling() - 1.1818) < 0.0001);
+        QVERIFY(drifted->dirty());
+        QVERIFY(drifted->apply());
+        QVERIFY(!drifted->dirty());
+        QCOMPARE(drift.gsValue("text-scaling-factor"), QString("1.1818"));
+    }
+
     void applyWritesEveryConfigAndBacksUp() {
         Fixture fx;
         std::unique_ptr<Backend> backend(fx.backend());
@@ -300,7 +334,6 @@ private slots:
         backend->setSystemFont("Other Mono");
         backend->setTerminalFont("Other Mono");
         backend->setTextSize(17);
-        backend->setGtkScaling(1.0);
         backend->setGtkFontPt(13);
         backend->setTerminalFontSize(13);
         backend->setHinting("medium");
@@ -340,7 +373,7 @@ private slots:
 
         QCOMPARE(fx.gsValue("font-name"), QString("Other Mono 13"));
         QCOMPARE(fx.gsValue("monospace-font-name"), QString("Other Mono 13"));
-        QCOMPARE(fx.gsValue("text-scaling-factor"), QString("1.0000"));
+        QCOMPARE(fx.gsValue("text-scaling-factor"), QString("1.3846"));
         QCOMPARE(fx.gsValue("font-antialiasing"), QString("rgba"));
         QCOMPARE(fx.gsValue("font-hinting"), QString("medium"));
         QCOMPARE(fx.gsValue("font-rgba-order"), QString("bgr"));

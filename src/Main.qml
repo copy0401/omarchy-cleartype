@@ -19,8 +19,6 @@ ApplicationWindow {
     Material.foreground: theme.foreground
 
     readonly property bool rightToLeft: Qt.application.layoutDirection === Qt.RightToLeft
-    // Single-key shortcuts are off while a text field has the keyboard.
-    readonly property bool typing: gtkScalingField.activeFocus
     property string status: ""
 
     function applyChanges() {
@@ -44,7 +42,6 @@ ApplicationWindow {
             terminalFontBox.currentIndex = backend.fonts.indexOf(backend.terminalFont)
         textSizeBox.value = backend.textSize
         terminalFontSizeBox.value = backend.terminalFontSize
-        gtkScalingField.text = formatScaling(backend.gtkScaling)
         gtkFontPtBox.value = backend.gtkFontPt
         antialiasBox.currentIndex = Math.max(0, antialiasBox.model.indexOf(backend.antialiasing))
         rgbaBox.currentIndex = Math.max(0, rgbaBox.model.indexOf(backend.rgbaOrder))
@@ -70,12 +67,11 @@ ApplicationWindow {
         }
     }
 
-    Shortcut { sequence: "?"; enabled: !win.typing; onActivated: help.opened ? help.close() : help.open() }
-    Shortcut { sequence: "Q"; enabled: !win.typing; onActivated: Qt.quit() }
-    Shortcut { sequence: "Space"; enabled: !win.typing; onActivated: win.applyChanges() }
+    Shortcut { sequence: "?"; onActivated: help.opened ? help.close() : help.open() }
+    Shortcut { sequence: "Q"; onActivated: Qt.quit() }
+    Shortcut { sequence: "Space"; onActivated: win.applyChanges() }
     Shortcut {
         sequence: "Escape"
-        enabled: !win.typing
         onActivated: {
             if (help.opened) {
                 help.close()
@@ -227,8 +223,8 @@ ApplicationWindow {
                     }
                     SpinBox {
                         id: textSizeBox
-                        from: 9
-                        to: 20
+                        from: 6
+                        to: 24
                         value: backend.textSize
                         onValueModified: backend.textSize = value
                         Material.roundedScale: theme.radius
@@ -274,19 +270,17 @@ ApplicationWindow {
                         Layout.fillWidth: true
                         text: qsTr("GTK scaling")
                     }
+                    // Derived from the text size and GTK font point size with
+                    // omarchy-display-text-size's formula, so it is read-only.
                     TextField {
                         id: gtkScalingField
                         objectName: "gtkScalingField"
                         Layout.preferredWidth: 96
                         horizontalAlignment: TextInput.AlignHCenter
                         text: win.formatScaling(backend.gtkScaling)
-                        validator: DoubleValidator { bottom: 0.5; top: 3.0; decimals: 4 }
-                        onEditingFinished: {
-                            const value = parseFloat(text)
-                            if (!isNaN(value) && value >= 0.5 && value <= 3.0)
-                                backend.gtkScaling = value
-                            text = win.formatScaling(backend.gtkScaling)
-                        }
+                        readOnly: true
+                        focusPolicy: Qt.NoFocus
+                        color: theme.colors.muted || theme.foreground
                         Material.roundedScale: theme.radius
                     }
                 }

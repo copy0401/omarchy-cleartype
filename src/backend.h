@@ -16,7 +16,7 @@ class Backend : public QObject {
     Q_PROPERTY(QString terminalFont READ terminalFont WRITE setTerminalFont NOTIFY settingsChanged)
     Q_PROPERTY(QStringList fonts READ fonts NOTIFY fontsChanged)
     Q_PROPERTY(int textSize READ textSize WRITE setTextSize NOTIFY settingsChanged)
-    Q_PROPERTY(double gtkScaling READ gtkScaling WRITE setGtkScaling NOTIFY settingsChanged)
+    Q_PROPERTY(double gtkScaling READ gtkScaling NOTIFY settingsChanged)
     Q_PROPERTY(int gtkFontPt READ gtkFontPt WRITE setGtkFontPt NOTIFY settingsChanged)
     Q_PROPERTY(int terminalFontSize READ terminalFontSize WRITE setTerminalFontSize NOTIFY settingsChanged)
     Q_PROPERTY(QString hinting READ hinting WRITE setHinting NOTIFY settingsChanged)
@@ -53,7 +53,6 @@ public:
     void setSystemFont(const QString &value);
     void setTerminalFont(const QString &value);
     void setTextSize(int value);
-    void setGtkScaling(double value);
     void setGtkFontPt(int value);
     void setTerminalFontSize(int value);
     void setHinting(const QString &value);
@@ -121,6 +120,9 @@ private:
     bool backUp() const;
 
     static QString renderFontsConf(const Values &values);
+    // Omarchy's formula: anchor 12px to 1.0 and quantize so the GTK font
+    // lands on a whole point size, e.g. 16px with a 12pt font -> 1.3333.
+    static double gtkScalingFor(int textSize, int gtkFontPt);
 
     // Preview rendering with pango-view, one process at a time.
     void schedulePreviews();
@@ -149,6 +151,7 @@ private:
     QString m_rgbaOrder = QStringLiteral("rgb");
     QString m_lcdFilter = QStringLiteral("default");
     Values m_loaded;
+    double m_systemGtkScaling = 1.0;
 
     QString m_previewBackground = QStringLiteral("#ffffff");
     QString m_previewForeground = QStringLiteral("#000000");

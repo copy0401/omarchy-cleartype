@@ -202,15 +202,20 @@ void Backend::readState() {
     if (baseSize.hasMatch())
         v.textSize = baseSize.captured(1).toInt();
 
+    // The scaling factor is derived from the text size and GTK font point
+    // size using omarchy-display-text-size's formula, not edited by hand. The
+    // value currently in gsettings is kept only to notice when the system has
+    // drifted away from the formula.
     const QString scaling = gsettingsGet("text-scaling-factor");
     if (!scaling.isEmpty())
-        v.gtkScaling = scaling.toDouble();
+        m_systemGtkScaling = scaling.toDouble();
     const QString fontName = gsettingsGet("font-name");
     if (!fontName.isEmpty()) {
         const auto pt = QRegularExpression(QStringLiteral("(\\d+(?:\\.\\d+)?)\\s*$")).match(fontName);
         if (pt.hasMatch())
             v.gtkFontPt = qRound(pt.captured(1).toDouble());
     }
+    v.gtkScaling = gtkScalingFor(v.textSize, v.gtkFontPt);
 
     // Rendering: gsettings holds what GTK uses; the fontconfig file holds what
     // the rest of the desktop uses. Read the controlled values from gsettings,
@@ -288,7 +293,7 @@ void Backend::revert() {
 }
 
 bool Backend::dirty() const {
-    return !(current() == m_loaded);
+    return !(current() == m_loaded) || qAbs(m_systemGtkScaling - m_gtkScaling) > 0.00005;
 }
 
 QVariantList Backend::hintingPreviews() const {
@@ -318,17 +323,14 @@ void Backend::setTerminalFont(const QString &value) {
 void Backend::setTextSize(int value) {
     if (m_textSize == value) return;
     m_textSize = value;
+    m_gtkScaling = gtkScalingFor(m_textSize, m_gtkFontPt);
     emit settingsChanged();
     schedulePreviews();
-}
-void Backend::setGtkScaling(double value) {
-    if (qFuzzyCompare(m_gtkScaling, value)) return;
-    m_gtkScaling = value;
-    emit settingsChanged();
 }
 void Backend::setGtkFontPt(int value) {
     if (m_gtkFontPt == value) return;
     m_gtkFontPt = value;
+    m_gtkScaling = gtkScalingFor(m_textSize, m_gtkFontPt);
     emit settingsChanged();
 }
 void Backend::setTerminalFontSize(int value) {
@@ -458,6 +460,15 @@ void Backend::onRenderFinished(int exitCode, QProcess::ExitStatus status) {
 }
 
 // ----- writing -----
+
+double Backend::gtkScalingFor(int textSize, int gtkFontPt) {
+    if (gtkFontPt <= 0)
+        return 1.0;
+    // Same arithmetic as omarchy-display-text-size:
+    //   factor = round(gtk_pt * px / 12) / gtk_pt
+    const int whole = qRound(gtkFontPt * textSize / 12.0);
+    return double(whole) / double(gtkFontPt);
+}
 
 QString Backend::renderFontsConf(const Values &v) {
     const QString family = xmlEscape(v.systemFont);
@@ -650,6 +661,7 @@ bool Backend::apply() {
 
     if (ok) {
         m_loaded = v;
+        m_systemGtkScaling = v.gtkScaling;
         emit settingsChanged();
     }
     return ok;
