@@ -16,14 +16,14 @@
 
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
-    app.setApplicationName("omarchy-cleartype");
+    app.setApplicationName("copy0401.cleartype");
     app.setApplicationVersion("0.1.0");
 
-    // Matches the window to omarchy-cleartype.desktop, so the compositor (Wayland app_id)
+    // Matches the window to copy0401.cleartype.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
     // a run from build/, and needs qt6-svg's icon engine.
-    app.setDesktopFileName("omarchy-cleartype");
-    app.setWindowIcon(QIcon::fromTheme("omarchy-cleartype", QIcon(":/omarchy-cleartype.svg")));
+    app.setDesktopFileName("copy0401.cleartype");
+    app.setWindowIcon(QIcon::fromTheme("copy0401.cleartype", QIcon(":/copy0401.cleartype.svg")));
 
     QQuickStyle::setStyle("Material");
 

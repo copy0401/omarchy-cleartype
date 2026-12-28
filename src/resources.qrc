@@ -1,9 +1,12 @@
 <RCC>
     <qresource prefix="/">
         <file alias="Main.qml">Main.qml</file>
-        <file alias="omarchy-cleartype.svg">../share/omarchy-cleartype.svg</file>
+        <file alias="copy0401.cleartype.svg">../share/copy0401.cleartype.svg</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="i18n/da.json">i18n/da.json</file>
         <file alias="i18n/zh-TW.json">i18n/zh-TW.json</file>
+        <file alias="i18n/zh-CN.json">i18n/zh-CN.json</file>
+        <file alias="i18n/ja.json">i18n/ja.json</file>
+        <file alias="i18n/ko.json">i18n/ko.json</file>
     </qresource>
 </RCC>

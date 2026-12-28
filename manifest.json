@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "copy0401.cleartype",
+  "name": "Omarchy ClearType",
+  "version": "0.1.0",
+  "author": "copy0401",
+  "license": "MIT",
+  "description": "Bar shortcut for the Omarchy ClearType font hinting and rendering tuner.",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "plugin/BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "ClearType",
+    "description": "Launch the Omarchy ClearType font hinting and rendering tuner",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

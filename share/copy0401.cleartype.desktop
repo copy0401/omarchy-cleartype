@@ -1,0 +1,19 @@
+[Desktop Entry]
+Type=Application
+Name=Omarchy ClearType
+Name[da]=Omarchy ClearType
+Name[zh_TW]=Omarchy ClearType
+Name[zh_CN]=Omarchy ClearType
+Name[ja]=Omarchy ClearType
+Name[ko]=Omarchy ClearType
+Comment=Preview and set font hinting, fonts, and rendering
+Comment[da]=Forhåndsvis og indstil skrifthinting, skrifttyper og gengivelse
+Comment[zh_TW]=預覽並設定字體 Hinting、字體與渲染
+Comment[zh_CN]=预览并设置字体微调、字体与渲染
+Comment[ja]=フォントのヒンティング、フォント、描画をプレビューして設定
+Comment[ko]=글꼴 힌팅, 글꼴 및 렌더링을 미리 보고 설정
+Exec=omarchy-cleartype %f
+Icon=copy0401.cleartype
+Terminal=false
+Categories=Utility;
+StartupWMClass=copy0401.cleartype
