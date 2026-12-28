@@ -27,6 +27,16 @@ ApplicationWindow {
         win.status = backend.apply() ? qsTr("Settings applied") : qsTr("Could not write the settings")
     }
 
+    // Four decimals, trailing zeros trimmed: 1.3125 stays exact, 1 stays "1".
+    function formatScaling(value) {
+        return value.toFixed(4).replace(/0+$/, "").replace(/\.$/, "")
+    }
+
+    // Pick up changes made outside the app (a terminal command, another
+    // window) whenever the window comes back to the front, unless there are
+    // unapplied edits in it.
+    onActiveChanged: if (active && !backend.dirty) backend.load()
+
     function syncControls() {
         if (backend.fonts.indexOf(backend.systemFont) >= 0)
             systemFontBox.currentIndex = backend.fonts.indexOf(backend.systemFont)
@@ -34,7 +44,7 @@ ApplicationWindow {
             terminalFontBox.currentIndex = backend.fonts.indexOf(backend.terminalFont)
         textSizeBox.value = backend.textSize
         terminalFontSizeBox.value = backend.terminalFontSize
-        gtkScalingField.text = backend.gtkScaling.toFixed(2)
+        gtkScalingField.text = formatScaling(backend.gtkScaling)
         gtkFontPtBox.value = backend.gtkFontPt
         antialiasBox.currentIndex = Math.max(0, antialiasBox.model.indexOf(backend.antialiasing))
         rgbaBox.currentIndex = Math.max(0, rgbaBox.model.indexOf(backend.rgbaOrder))
@@ -269,13 +279,13 @@ ApplicationWindow {
                         objectName: "gtkScalingField"
                         Layout.preferredWidth: 96
                         horizontalAlignment: TextInput.AlignHCenter
-                        text: backend.gtkScaling.toFixed(2)
-                        validator: DoubleValidator { bottom: 0.5; top: 3.0; decimals: 2 }
+                        text: win.formatScaling(backend.gtkScaling)
+                        validator: DoubleValidator { bottom: 0.5; top: 3.0; decimals: 4 }
                         onEditingFinished: {
                             const value = parseFloat(text)
                             if (!isNaN(value) && value >= 0.5 && value <= 3.0)
                                 backend.gtkScaling = value
-                            text = backend.gtkScaling.toFixed(2)
+                            text = win.formatScaling(backend.gtkScaling)
                         }
                         Material.roundedScale: theme.radius
                     }
@@ -310,6 +320,7 @@ ApplicationWindow {
                     }
                     ComboBox {
                         id: antialiasBox
+                        Layout.preferredWidth: 150
                         model: ["none", "grayscale", "rgba"]
                         currentIndex: Math.max(0, model.indexOf(backend.antialiasing))
                         onActivated: backend.antialiasing = currentText
@@ -324,6 +335,7 @@ ApplicationWindow {
                     }
                     ComboBox {
                         id: rgbaBox
+                        Layout.preferredWidth: 150
                         model: ["rgb", "bgr", "vrgb", "vbgr"]
                         currentIndex: Math.max(0, model.indexOf(backend.rgbaOrder))
                         onActivated: backend.rgbaOrder = currentText
@@ -338,6 +350,7 @@ ApplicationWindow {
                     }
                     ComboBox {
                         id: lcdBox
+                        Layout.preferredWidth: 150
                         model: ["default", "light", "legacy", "none"]
                         currentIndex: Math.max(0, model.indexOf(backend.lcdFilter))
                         onActivated: backend.lcdFilter = currentText
