@@ -4,8 +4,11 @@
 #include <QObject>
 #include <QProcess>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QVariantList>
+
+#include <memory>
 
 // The C++ side of Omarchy ClearType: reads the current font stack from the
 // system's config files and gsettings, renders the four hinting previews with
@@ -32,7 +35,7 @@ public:
     // home, a temp backup root, and fake gsettings/fc-match/fc-list/pango-view.
     explicit Backend(const QString &home = {}, const QString &backupRoot = {}, const QString &gsettings = {},
                      const QString &pangoView = {}, const QString &fcMatch = {}, const QString &fcList = {},
-                     QObject *parent = nullptr);
+                     QObject *parent = nullptr, int renderTimeoutMs = 10000);
     ~Backend() override;
 
     QString systemFont() const { return m_systemFont; }
@@ -137,7 +140,7 @@ private:
     QString m_pangoView;
     QString m_fcMatch;
     QString m_fcList;
-    QString m_previewDir;
+    std::unique_ptr<QTemporaryDir> m_previewDir;
 
     QString m_systemFont;
     QString m_terminalFont;
@@ -158,8 +161,12 @@ private:
     QHash<QString, QString> m_previewFiles;
     QProcess m_renderProcess;
     QTimer m_renderDebounce;
+    QTimer m_renderTimeout;
     int m_renderIndex = -1;
     int m_renderGeneration = 0;
+    int m_renderingGeneration = -1;
+    QString m_renderingStyle;
     bool m_renderPending = false;
+    bool m_renderTimedOut = false;
     bool m_previewFailed = false;
 };

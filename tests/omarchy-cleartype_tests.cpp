@@ -14,6 +14,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include "backend.h"
 #include "theme.h"
 #include "translator.h"
@@ -429,13 +432,27 @@ private slots:
 
         const auto previews = backend->hintingPreviews();
         QStringList styles;
+        QString previewDir;
         for (const auto &row : previews) {
             const auto map = row.toMap();
             styles << map.value("style").toString();
             QVERIFY(!map.value("path").toString().isEmpty());
             QVERIFY(QFileInfo::exists(map.value("path").toString()));
+            const QString dir = QFileInfo(map.value("path").toString()).absolutePath();
+            if (previewDir.isEmpty())
+                previewDir = dir;
+            QCOMPARE(dir, previewDir);
         }
         QCOMPARE(styles, (QStringList{"none", "slight", "medium", "full"}));
+
+        // The preview directory is a fresh 0700 directory owned by us, not a
+        // predictable name in the shared temp directory.
+        struct stat st {};
+        QVERIFY(::lstat(QFile::encodeName(previewDir).constData(), &st) == 0);
+        QVERIFY(S_ISDIR(st.st_mode));
+        QCOMPARE(st.st_uid, ::geteuid());
+        QCOMPARE(st.st_mode & 0077, 0);
+        QVERIFY(!previewDir.endsWith(QString::number(reinterpret_cast<quintptr>(backend.get()))));
 
         // Each render got a fontconfig file forcing its own hintstyle, matching
         // the current antialiasing and lcd filter settings.
@@ -450,6 +467,59 @@ private slots:
             QVERIFY(conf.contains("<const>bgr</const>"));
             QVERIFY(conf.contains("antialias\" mode=\"assign\" binding=\"strong\"><bool>true"));
         }
+    }
+
+    void previewKeepsOnlyTheCurrentGeneration() {
+        Fixture fx;
+        std::unique_ptr<Backend> backend(fx.backend());
+        QSignalSpy spy(backend.get(), &Backend::previewsChanged);
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(!backend->hintingPreviews().value(0).toMap().value("path").toString().isEmpty(), 5000);
+        const QString firstDir = QFileInfo(backend->hintingPreviews().value(0).toMap().value("path").toString()).absolutePath();
+        QCOMPARE(QDir(firstDir).entryList(QDir::Files).size(), 8); // 4 configs + 4 images
+
+        // Render several newer generations; the old PNGs (and their
+        // fontconfig files) must not accumulate in the temp directory.
+        for (int i = 0; i < 6; ++i) {
+            backend->setHinting(i % 2 ? "slight" : "medium");
+            QTRY_VERIFY_WITH_TIMEOUT(spy.count() > i + 1, 5000);
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(
+            QDir(firstDir).entryList(QDir::Files).filter(QRegularExpression("^hint-")).size() == 4, 5000);
+        const QFileInfoList entries = QDir(firstDir).entryInfoList(QDir::Files);
+        QCOMPARE(entries.size(), 8);
+        const QString generation = QRegularExpression("hint-none-(\\d+)\\.png$")
+                                       .match(backend->hintingPreviews().value(0).toMap().value("path").toString())
+                                       .captured(1);
+        QVERIFY(!generation.isEmpty());
+        for (const auto &row : backend->hintingPreviews())
+            QVERIFY(row.toMap().value("path").toString().contains("-" + generation + ".png"));
+    }
+
+    void stalledPreviewRendererTimesOut() {
+        // A pango-view that never exits must be killed so previews fail
+        // instead of hanging with a process and temp files held forever.
+        QTemporaryDir tools;
+        const QString bin = tools.path() + "/bin";
+        QVERIFY(QDir().mkpath(bin));
+        const auto fake = [&](const QString &name, const QByteArray &script) {
+            const QString path = bin + "/" + name;
+            write(path, "#!/bin/sh\n" + script);
+            QFile::setPermissions(path, QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner);
+            return path;
+        };
+        const QString fcMatch = fake("fc-match", "printf 'Test Mono\\n'\n");
+        const QString fcList = fake("fc-list", "printf 'Test Mono\\n'\n");
+        const QString gsettings = fake("gsettings",
+                                       "case \"$1\" in get) case \"$3\" in text-scaling-factor) printf '1\\n';; *) printf \"'x'\\n\";; esac;; esac\n");
+        const QString slowPango = fake("pango-view", "exec sleep 30\n");
+
+        Fixture fx;
+        Backend backend(fx.home, fx.dir.path() + "/backups", gsettings, slowPango, fcMatch, fcList, nullptr, 120);
+        QSignalSpy spy(&backend, &Backend::previewsChanged);
+        backend.setHinting("slight");
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() > 0, 5000);
+        QVERIFY(backend.previewFailed());
     }
 
     void applyThenReloadKeepsSettings() {

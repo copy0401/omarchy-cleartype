@@ -9,6 +9,9 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 namespace {
 
 QString stripQuotes(QString value) {
@@ -86,10 +89,22 @@ QString xmlEscape(QString value) {
     return value;
 }
 
+// mkdtemp creates the directory atomically with mode 0700. Check the result
+// with lstat as well so cleanup can never touch a directory we do not own or
+// one another user can read or write.
+bool isPrivateOwnedDirectory(const QString &path) {
+    if (path.isEmpty())
+        return false;
+    struct stat st {};
+    if (::lstat(QFile::encodeName(path).constData(), &st) != 0)
+        return false;
+    return S_ISDIR(st.st_mode) && st.st_uid == ::geteuid() && (st.st_mode & 0077) == 0;
+}
+
 } // namespace
 
 Backend::Backend(const QString &home, const QString &backupRoot, const QString &gsettings, const QString &pangoView,
-                 const QString &fcMatch, const QString &fcList, QObject *parent)
+                 const QString &fcMatch, const QString &fcList, QObject *parent, int renderTimeoutMs)
     : QObject(parent),
       m_home(home.isEmpty() ? QDir::homePath() : home),
       m_backupRoot(backupRoot.isEmpty() ? m_home + "/Work/font-setting-backups" : backupRoot),
@@ -97,25 +112,49 @@ Backend::Backend(const QString &home, const QString &backupRoot, const QString &
       m_pangoView(pangoView.isEmpty() ? QStringLiteral("pango-view") : pangoView),
       m_fcMatch(fcMatch.isEmpty() ? QStringLiteral("fc-match") : fcMatch),
       m_fcList(fcList.isEmpty() ? QStringLiteral("fc-list") : fcList) {
-    m_previewDir = QDir::tempPath() + "/omarchy-cleartype-"
-                   + QString::number(reinterpret_cast<quintptr>(this));
+    // A fresh, unguessable, 0700 directory per instance; never a fixed name
+    // under the shared temp directory.
+    m_previewDir = std::make_unique<QTemporaryDir>(QDir::tempPath() + "/omarchy-cleartype-XXXXXX");
+    if (!m_previewDir->isValid() || !isPrivateOwnedDirectory(m_previewDir->path()))
+        m_previewDir.reset();
+    m_previewFailed = !m_previewDir;
+
     m_renderDebounce.setSingleShot(true);
     m_renderDebounce.setInterval(150);
     connect(&m_renderDebounce, &QTimer::timeout, this, &Backend::startPreviews);
     connect(&m_renderProcess, &QProcess::finished, this,
             [this](int exitCode, QProcess::ExitStatus status) { onRenderFinished(exitCode, status); });
+    connect(&m_renderProcess, &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+        if (error != QProcess::FailedToStart || m_renderingGeneration != m_renderGeneration || !m_renderPending)
+            return;
+        m_renderTimeout.stop();
+        m_previewFailed = true;
+        ++m_renderIndex;
+        renderNext();
+    });
+    m_renderTimeout.setSingleShot(true);
+    m_renderTimeout.setInterval(renderTimeoutMs > 0 ? renderTimeoutMs : 10000);
+    connect(&m_renderTimeout, &QTimer::timeout, this, [this] {
+        if (m_renderProcess.state() == QProcess::NotRunning || !m_renderPending)
+            return;
+        // A stalled renderer must not hold the app or its temp files forever.
+        m_renderTimedOut = true;
+        m_previewFailed = true;
+        m_renderProcess.kill();
+    });
     readFonts();
     readState();
 }
 
 Backend::~Backend() {
+    m_renderDebounce.stop();
+    m_renderTimeout.stop();
     m_renderProcess.disconnect();
     if (m_renderProcess.state() != QProcess::NotRunning) {
         m_renderProcess.kill();
         m_renderProcess.waitForFinished(1000);
     }
-    if (!m_previewDir.isEmpty())
-        QDir(m_previewDir).removeRecursively();
+    m_previewDir.reset();
 }
 
 bool Backend::run(const QString &program, const QStringList &arguments, QString *output) const {
@@ -400,10 +439,26 @@ QString Backend::previewConfig(const QString &style) const {
 
 void Backend::startPreviews() {
     ++m_renderGeneration;
-    m_previewFailed = false;
-    QDir().mkpath(m_previewDir);
+    m_previewFailed = !m_previewDir;
+    if (!m_previewDir) {
+        m_renderPending = false;
+        emit previewsChanged();
+        return;
+    }
+
+    // Keep only the current generation: wipe files left by earlier renders
+    // before starting the new one.
+    QDir previewOutput(m_previewDir->path());
+    for (const QFileInfo &entry : previewOutput.entryInfoList(QDir::Files | QDir::Hidden | QDir::NoDotAndDotDot))
+        QFile::remove(entry.absoluteFilePath());
+
     m_renderIndex = 0;
     m_renderPending = true;
+    if (m_renderProcess.state() != QProcess::NotRunning) {
+        // The stale finished handler picks up the new generation.
+        m_renderProcess.kill();
+        return;
+    }
     renderNext();
 }
 
@@ -414,14 +469,20 @@ void Backend::renderNext() {
         emit previewsChanged();
         return;
     }
+    if (!m_previewDir) {
+        m_renderPending = false;
+        m_previewFailed = true;
+        emit previewsChanged();
+        return;
+    }
     if (m_renderProcess.state() != QProcess::NotRunning)
         return; // finished handler calls us again
 
     const QString style = styles.at(m_renderIndex);
-    const QString config = m_previewDir + "/fc-" + style + ".conf";
+    const QString config = m_previewDir->path() + "/fc-" + style + ".conf";
     writeText(config, previewConfig(style));
 
-    const QString output = m_previewDir + "/hint-" + style + "-" + QString::number(m_renderGeneration) + ".png";
+    const QString output = m_previewDir->path() + "/hint-" + style + "-" + QString::number(m_renderGeneration) + ".png";
     QFile::remove(output);
     m_previewFiles.insert(style, output);
 
@@ -439,6 +500,10 @@ void Backend::renderNext() {
     QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
     env.insert("FONTCONFIG_FILE", config);
     m_renderProcess.setProcessEnvironment(env);
+    m_renderingGeneration = m_renderGeneration;
+    m_renderingStyle = style;
+    m_renderTimedOut = false;
+    m_renderTimeout.start();
     m_renderProcess.start(m_pangoView, {"-q", "--no-display", "--font", m_systemFont + " " + QString::number(m_textSize),
                                         "--pixels", "--dpi=93", "--margin=20",
                                         "--background=" + m_previewBackground,
@@ -447,12 +512,14 @@ void Backend::renderNext() {
 }
 
 void Backend::onRenderFinished(int exitCode, QProcess::ExitStatus status) {
-    if (!m_renderPending)
+    m_renderTimeout.stop();
+    if (m_renderingGeneration != m_renderGeneration || !m_renderPending) {
+        if (m_renderPending)
+            renderNext();
         return;
-    static const QStringList styles{"none", "slight", "medium", "full"};
-    const QString style = styles.value(m_renderIndex);
-    const bool ok = exitCode == 0 && status == QProcess::NormalExit
-                    && QFileInfo::exists(m_previewFiles.value(style));
+    }
+    const bool ok = !m_renderTimedOut && exitCode == 0 && status == QProcess::NormalExit
+                    && QFileInfo::exists(m_previewFiles.value(m_renderingStyle));
     if (!ok)
         m_previewFailed = true;
     ++m_renderIndex;
